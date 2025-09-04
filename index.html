@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<script type="module">
+  // Import the functions you need from the SDKs you need
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js";
+  // TODO: Add SDKs for Firebase products that you want to use
+  // https://firebase.google.com/docs/web/setup#available-libraries
+
+  // Your web app's Firebase configuration
+  const firebaseConfig = {
+    apiKey: "AIzaSyAKowEsWwVO9ZEd7rRBL2TJtrUtgYfMm74",
+    authDomain: "supa-pool-league.firebaseapp.com",
+    projectId: "supa-pool-league",
+    storageBucket: "supa-pool-league.firebasestorage.app",
+    messagingSenderId: "578937701264",
+    appId: "1:578937701264:web:6920330fb51048db9d6915"
+  };
+
+  // Initialize Firebase
+  const app = initializeApp(firebaseConfig);
+
+ // Init
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  // Add player
+  async function addPlayer(name) {
+    try {
+      await addDoc(collection(db, "players"), { name: name });
+      alert("Player added: " + name);
+    } catch (e) {
+      console.error("Error adding player: ", e);
+    }
+  }
+
+  // Load players
+  async function loadPlayers() {
+    const querySnapshot = await getDocs(collection(db, "players"));
+    let list = document.getElementById("playerList");
+    list.innerHTML = "";
+    querySnapshot.forEach((doc) => {
+      let li = document.createElement("li");
+      li.textContent = doc.data().name;
+      list.appendChild(li);
+    });
+  }
+
+  // Hook into form
+  document.getElementById("addForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const playerName = document.getElementById("playerName").value;
+    addPlayer(playerName).then(loadPlayers);
+  });
+
+  // Load when page opens
+  loadPlayers();
+</script>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pool League - Standings & Fixtures</title>
+  <link rel="stylesheet" href="style.css" />
+  <script>
+    // ---------- Storage Keys ----------
+    const LS_PLAYERS = "pool_players";
+    const LS_FIXTURES = "pool_fixtures";
+    const LS_IS_ADMIN = "pool_is_admin";
+    const ADMIN_PASSWORD = "7654321"; // eight zeros
+
+    // ---------- State (loaded from localStorage) ----------
+    let players = [];   // array of player names (strings)
+    let fixtures = [];  // [{p1, p2, s1, s2}]
+    let isAdmin = false;
+
+    // ---------- Helpers ----------
+    function saveData() {
+      localStorage.setItem(LS_PLAYERS, JSON.stringify(players));
+      localStorage.setItem(LS_FIXTURES, JSON.stringify(fixtures));
+    }
+    function loadData() {
+      players = JSON.parse(localStorage.getItem(LS_PLAYERS) || "[]");
+      fixtures = JSON.parse(localStorage.getItem(LS_FIXTURES) || "[]");
+      isAdmin = localStorage.getItem(LS_IS_ADMIN) === "1";
+    }
+
+    // Compute stats from fixtures each render
+    function computeStats() {
+      const stats = {};
+      players.forEach(name => {
+        stats[name] = { name, played: 0, wins: 0, losses: 0, points: 0 };
+      });
+      fixtures.forEach(f => {
+        if (f.s1 === null || f.s2 === null) return;
+        // played
+        stats[f.p1].played++;
+        stats[f.p2].played++;
+        // win/loss (no draws)
+        if (f.s1 > f.s2) {
+          stats[f.p1].wins++; stats[f.p1].points += 3;
+          stats[f.p2].losses++;
+        } else {
+          stats[f.p2].wins++; stats[f.p2].points += 3;
+          stats[f.p1].losses++;
+        }
+      });
+      return Object.values(stats).sort((a,b) =>
+        b.points - a.points || b.wins - a.wins || a.name.localeCompare(b.name)
+      );
+    }
+
+    // ---------- Auth ----------
+    function loginAdmin() {
+      const pass = document.getElementById("adminPass").value;
+      document.getElementById("adminPass").value = "";
+      if (pass === ADMIN_PASSWORD) {
+        localStorage.setItem(LS_IS_ADMIN, "1");
+        isAdmin = true;
+        // go to admin page to add players
+        window.location.href = "admin.html";
+      } else {
+        alert("Wrong password");
+      }
+    }
+    function logoutAdmin() {
+      localStorage.removeItem(LS_IS_ADMIN);
+      isAdmin = false;
+      renderPage();
+    }
+
+    // ---------- Scores ----------
+    function updateScore(fixIndex) {
+      const s1 = parseInt(document.getElementById(`s1-${fixIndex}`).value, 10);
+      const s2 = parseInt(document.getElementById(`s2-${fixIndex}`).value, 10);
+      if (![0,1].includes(s1) || ![0,1].includes(s2) || s1 === s2) {
+        alert("Scores must be 0 or 1, and not equal.");
+        return;
+      }
+      fixtures[fixIndex].s1 = s1;
+      fixtures[fixIndex].s2 = s2;
+      saveData();
+      renderPage(); // will hide the played fixture automatically
+    }
+
+    // ---------- Render ----------
+    function renderTable() {
+      const tbody = document.getElementById("leagueTable");
+      tbody.innerHTML = "";
+      const rows = computeStats();
+      rows.forEach((p, i) => {
+        tbody.insertAdjacentHTML("beforeend", `
+          <tr>
+            <td>${i+1}</td>
+            <td>${p.name}</td>
+            <td>${p.played}</td>
+            <td>${p.wins}</td>
+            <td>${p.losses}</td>
+            <td>${p.points}</td>
+          </tr>
+        `);
+      });
+    }
+
+    function renderFixtures() {
+      const tbody = document.getElementById("fixturesTable");
+      tbody.innerHTML = "";
+      let displayIndex = 1;
+      fixtures.forEach((f, idx) => {
+        if (f.s1 !== null && f.s2 !== null) return; // show only upcoming
+        tbody.insertAdjacentHTML("beforeend", `
+          <tr>
+            <td>${displayIndex++}</td>
+            <td>${f.p1}</td>
+            <td>${isAdmin ? `<input id="s1-${idx}" class="fixture-input" type="number" min="0" max="1">` : "-"}</td>
+            <td>${f.p2}</td>
+            <td>${isAdmin ? `<input id="s2-${idx}" class="fixture-input" type="number" min="0" max="1">` : "-"}</td>
+            <td>${isAdmin ? `<button onclick="updateScore(${idx})">Save</button>` : "TBA"}</td>
+          </tr>
+        `);
+      });
+      if (displayIndex === 1) {
+        tbody.insertAdjacentHTML("beforeend",
+          `<tr><td colspan="6">No upcoming fixtures.</td></tr>`);
+      }
+    }
+
+    function renderPage() {
+      // Toggle login/logout visibility text (button exists always)
+      document.getElementById("loginBtn").style.display = isAdmin ? "none" : "inline-block";
+      document.getElementById("adminPass").style.display = isAdmin ? "none" : "inline-block";
+      document.getElementById("logoutBtn").style.display = isAdmin ? "inline-block" : "none";
+
+      renderTable();
+      renderFixtures();
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      loadData();
+      renderPage();
+    });
+  </script>
+</head>
+<body>
+  <header>
+    <h1>🎱 Supa Pool League</h1>
+    <div class="auth-box">
+      <input type="password" id="adminPass" placeholder="Admin Password" />
+      <button id="loginBtn" onclick="loginAdmin()">Login</button>
+      <button id="logoutBtn" onclick="logoutAdmin()">Logout</button>
+    </div>
+  </header>
+  // Added code
+  <form id="addForm">
+  <input type="text" id="playerName" placeholder="Enter player name" required />
+  <button type="submit">Add Player</button>
+</form>
+
+<ul id="playerList"></ul>
+  <div class="container two-col">
+    <!-- League Table -->
+    <div class="box">
+      <h2>League Table</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Player</th>
+            <th>Played</th>
+            <th>Wins</th>
+            <th>Losses</th>
+            <th>Points</th>
+          </tr>
+        </thead>
+        <tbody id="leagueTable"></tbody>
+      </table>
+    </div>
+
+    <!-- Upcoming Fixtures -->
+    <div class="box">
+      <h2>📅 Upcoming Fixtures</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Player 1</th>
+            <th>Score</th>
+            <th>Player 2</th>
+            <th>Score</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="fixturesTable"></tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>
+

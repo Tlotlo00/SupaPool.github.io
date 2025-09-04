@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Admin - Pool League</title>
+  <link rel="stylesheet" href="style.css" />
+  <script>
+    // ---------- Storage Keys ----------
+    const LS_PLAYERS = "pool_players";
+    const LS_FIXTURES = "pool_fixtures";
+    const LS_IS_ADMIN = "pool_is_admin";
+
+    let players = [];
+    let fixtures = [];
+
+    function saveData() {
+      localStorage.setItem(LS_PLAYERS, JSON.stringify(players));
+      localStorage.setItem(LS_FIXTURES, JSON.stringify(fixtures));
+    }
+    function loadData() {
+      players = JSON.parse(localStorage.getItem(LS_PLAYERS) || "[]");
+      fixtures = JSON.parse(localStorage.getItem(LS_FIXTURES) || "[]");
+    }
+
+    // Protect page: only allow if admin
+    function ensureAdmin() {
+      if (localStorage.getItem(LS_IS_ADMIN) !== "1") {
+        alert("Admin access required.");
+        window.location.href = "index.html";
+      }
+    }
+
+    // Add player (case-insensitive duplicate check)
+    function addPlayer() {
+      const input = document.getElementById("playerName");
+      const name = input.value.trim();
+      if (!name) return;
+      const exists = players.some(p => p.toLowerCase() === name.toLowerCase());
+      if (exists) {
+        alert("Player already exists.");
+        return;
+      }
+      players.push(name);
+
+      // Create fixtures vs all existing other players
+      players.forEach(other => {
+        if (other === name) return;
+        // Avoid duplicates (check both orders)
+        const dup = fixtures.some(f =>
+          (f.p1 === name && f.p2 === other) || (f.p1 === other && f.p2 === name)
+        );
+        if (!dup) fixtures.push({ p1: name, p2: other, s1: null, s2: null });
+      });
+
+      saveData();
+      input.value = "";
+      renderPlayers();
+    }
+
+    function deletePlayer(name) {
+      if (!confirm(`Delete ${name} and all their fixtures?`)) return;
+      players = players.filter(p => p !== name);
+      fixtures = fixtures.filter(f => f.p1 !== name && f.p2 !== name);
+      saveData();
+      renderPlayers();
+    }
+
+    function clearAllData() {
+      if (!confirm("Clear ALL data? This cannot be undone.")) return;
+      players = [];
+      fixtures = [];
+      saveData();
+      renderPlayers();
+    }
+
+    function renderPlayers() {
+      const list = document.getElementById("playersList");
+      list.innerHTML = "";
+      if (players.length === 0) {
+        list.innerHTML = `<li class="muted">No players yet.</li>`;
+        return;
+      }
+      // sort by name
+      [...players].sort((a,b) => a.localeCompare(b)).forEach(name => {
+        list.insertAdjacentHTML("beforeend", `
+          <li class="player-item">
+            <span>${name}</span>
+            <button class="small danger" onclick="deletePlayer('${name.replace(/'/g,"\\'")}')">Delete</button>
+          </li>
+        `);
+      });
+    }
+
+    function logoutAdmin() {
+      localStorage.removeItem(LS_IS_ADMIN);
+      window.location.href = "index.html";
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      ensureAdmin();
+      loadData();
+      renderPlayers();
+    });
+  </script>
+</head>
+<body>
+  <header>
+    <h1>⚙️ Admin – Pool League</h1>
+    <div class="auth-box">
+      <a class="link-button" href="index.html">Back to League</a>
+      <button id="logoutBtn" onclick="logoutAdmin()">Logout</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="box">
+      <h2>➕ Add Player</h2>
+      <div class="add-row">
+        <input type="text" id="playerName" placeholder="Enter player name" />
+        <button onclick="addPlayer()">Add</button>
+      </div>
+
+      <ul id="playersList" class="players-list"></ul>
+
+      <button onclick="clearAllData()" class="danger">Clear All Data</button>
+    </div>
+  </div>
+</body>
+</html>
